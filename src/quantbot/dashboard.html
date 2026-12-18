@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine 1 dashboard</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230;
+  --pos: #257de0; --neg: #ec4647; --mid: #efefef;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #111111; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624;
+    --pos: #338ced; --neg: #eb6263; --mid: #383838; --good-text: #0aac23;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 4px; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h2 { font-size: 16px; margin: 0 0 2px; font-weight: 620; }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 13px; background: var(--surface-1); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+section { margin-top: 28px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .hint { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); font-size: 13px; }
+th { color: var(--text-secondary); font-weight: 550; }
+td.num, th.num { text-align: right; }
+.chart { position: relative; margin-top: 10px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.axis text { fill: var(--text-secondary); font-size: 11px; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+  white-space: nowrap; display: none; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
+.sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 10px 0 2px; }
+.seg button { border: 0; background: transparent; color: var(--text-primary); padding: 6px 12px; font: inherit; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--mid); font-weight: 600; }
+.empty { color: var(--text-secondary); padding: 28px 0; text-align: center; }
+.gate { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 13px; }
+.gate .v { color: var(--text-secondary); margin-left: auto; font-variant-numeric: tabular-nums; }
+.bar { position: relative; height: 12px; background: var(--mid); border-radius: 4px; min-width: 120px; }
+.bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.bar .zero { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--text-secondary); left: 50%; }
+.bar .thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-primary); }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
+.scroll { max-height: 280px; overflow: auto; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <header>
+    <h1>Engine 1 dashboard</h1>
+    <span id="status" class="pill"></span>
+    <span class="sub" id="updated"></span>
+  </header>
+  <div class="sub">Paper money only: no real funds are used. Backtests stop at <span id="rend"></span>; later results stay hidden until the final test.</div>
+
+  <section>
+    <h2>Paper account</h2>
+    <div class="sub" id="paper-sub"></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Paper equity</h2>
+        <div class="sub">Account value in USD, one point per daily run</div>
+        <div class="chart" id="paper-chart"></div>
+      </div>
+      <div class="card">
+        <h2>Today's signals</h2>
+        <div class="sub" id="sig-sub"></div>
+        <table id="signals"></table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Backtests (research period)</h2>
+    <div class="seg" id="bt-pick" role="group" aria-label="Backtest"></div>
+    <div class="sub" id="bt-note"></div>
+    <div class="grid2">
+      <div class="card" style="grid-column: 1 / -1">
+        <h2>Growth of 100</h2>
+        <div class="sub">Log scale, so equal percentage moves look the same size</div>
+        <div class="legend" id="bt-legend"></div>
+        <div class="chart" id="bt-chart"></div>
+        <details><summary>Show as table</summary><div class="scroll"><table id="bt-table"></table></div></details>
+      </div>
+      <div class="card"><h2>Engine 1 vs holding BTC</h2><table id="bt-stats"></table></div>
+      <div class="card" id="gates-card"><h2>Validation gates</h2><div id="gates"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Recent paper trades</h2>
+    <div class="card"><table id="fills"></table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+const pct = (x, d = 1) => x == null ? "–" : (x * 100).toFixed(d) + "%";
+const usd = x => x == null ? "–" : "$" + x.toLocaleString(undefined, {maximumFractionDigits: 0});
+const num = (x, d = 2) => x == null ? "–" : x.toFixed(d);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const NS = "http://www.w3.org/2000/svg";
+let DATA = null, BT = 0;
+
+function statusPill(p) {
+  const el = $("status");
+  let color = "--good", label = "Running", icon = "●";
+  if (!p.started) { color = "--warning"; label = "Not started"; icon = "○"; }
+  else if (p.state === "HALTED") { color = "--critical"; label = "Halted: " + (p.state_detail?.rule || "") + " – manual reset needed"; icon = "■"; }
+  el.innerHTML = `<span class="dot" style="background:var(${color})"></span>${esc(label)}`;
+}
+
+function lineChart(el, dates, series, opt = {}) {
+  el.innerHTML = "";
+  const W = el.clientWidth || 600, H = opt.height || 240, m = {l: 52, r: opt.endLabels ? 92 : 12, t: 10, b: 26};
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = dates.length;
+  const all = series.flatMap(s => s.values).filter(v => v != null);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const T = opt.log ? Math.log10 : (v => v);
+  if (!opt.log) { const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad; }
+  const y0 = T(lo), y1 = T(hi);
+  const x = i => m.l + (n === 1 ? iw / 2 : i / (n - 1) * iw);
+  const y = v => m.t + ih - (T(v) - y0) / (y1 - y0 || 1) * ih;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("height", H);
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", opt.aria || "line chart");
+  let ticks;
+  if (opt.log) {
+    ticks = []; for (let e = Math.floor(y0); e <= Math.ceil(y1); e++) for (const k of [1, 2, 5]) {
+      const v = k * 10 ** e; if (v >= lo * 0.999 && v <= hi * 1.001) ticks.push(v); }
+    if (ticks.length > 7) ticks = ticks.filter(v => Math.abs(Math.log10(v) % 1) < 1e-9);
+  } else { ticks = Array.from({length: 5}, (_, i) => lo + (hi - lo) * i / 4); }
+  let g = `<g class="axis">`;
+  for (const v of ticks) g += `<line class="gridline" x1="${m.l}" x2="${m.l + iw}" y1="${y(v)}" y2="${y(v)}"/>
+    <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${opt.fmt ? opt.fmt(v) : v}</text>`;
+  // x ticks at calendar boundaries (years for long series, months for short), never closer than 48px
+  const key = d => n > 400 ? d.slice(0, 4) : d.slice(0, 7);
+  let prevKey = null, lastX = -1e9;
+  for (let i = 0; i < n; i++) {
+    const k = key(dates[i]); if (k === prevKey) continue; prevKey = k;
+    if (x(i) - lastX < 48) continue; lastX = x(i);
+    g += `<line class="gridline" x1="${x(i)}" x2="${x(i)}" y1="${m.t + ih}" y2="${m.t + ih + 4}"/><text x="${x(i)}" y="${H - 6}" text-anchor="middle">${k}</text>`;
+  }
+  g += `</g>`;
+  for (const s of series) {
+    const pts = s.values.map((v, i) => v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean);
+    if (pts.length > 1) g += `<polyline fill="none" stroke="${css(s.color)}" stroke-width="2" stroke-linejoin="round" points="${pts.join(" ")}"/>`;
+    else if (pts.length === 1) { const [px, py] = pts[0].split(","); g += `<circle cx="${px}" cy="${py}" r="5" fill="${css(s.color)}" stroke="${css("--surface-1")}" stroke-width="2"/>`; }
+  }
+  if (opt.endLabels) {
+    const ends = series.map(s => ({s, yy: y(s.values[n - 1])})).sort((a, b) => a.yy - b.yy);
+    for (let i = 1; i < ends.length; i++) if (ends[i].yy - ends[i - 1].yy < 16) ends[i].yy = ends[i - 1].yy + 16;
+    for (const e of ends) g += `<text x="${m.l + iw + 8}" y="${e.yy + 4}" font-size="12" fill="${css("--text-primary")}">${esc(e.s.name)}</text>`;
+  }
+  g += `<line id="xh" stroke="${css("--text-secondary")}" stroke-width="1" y1="${m.t}" y2="${m.t + ih}" style="display:none"/>`;
+  series.forEach((s, k) => g += `<circle class="hd" data-k="${k}" r="4.5" fill="${css(s.color)}" stroke="${css("--surface-1")}" stroke-width="2" style="display:none"/>`);
+  g += `<rect x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent" class="hit"/>`;
+  svg.innerHTML = g; el.appendChild(svg);
+  const tip = document.createElement("div"); tip.className = "tip"; el.appendChild(tip);
+  const hit = svg.querySelector(".hit"), xh = svg.querySelector("#xh"), dots = svg.querySelectorAll(".hd");
+  const move = ev => {
+    const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(n - 1, Math.round((sx - m.l) / (iw || 1) * (n - 1))));
+    xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.style.display = "";
+    dots.forEach(dn => { const s = series[+dn.dataset.k], v = s.values[i];
+      if (v == null) { dn.style.display = "none"; return; }
+      dn.setAttribute("cx", x(i)); dn.setAttribute("cy", y(v)); dn.style.display = ""; });
+    tip.innerHTML = `<b>${dates[i]}</b><br>` + series.map(s =>
+      `<span class="sw" style="background:${css(s.color)}"></span>${esc(s.name)}: ${opt.tipFmt ? opt.tipFmt(s.values[i]) : s.values[i]}`).join("<br>");
+    tip.style.display = "block";
+    const px = x(i) * r.width / W; tip.style.left = Math.min(px + 12, r.width - tip.offsetWidth) + "px"; tip.style.top = "8px";
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; xh.style.display = "none"; dots.forEach(d => d.style.display = "none"); });
+}
+
+function renderPaper(p) {
+  statusPill(p);
+  if (!p.started) { $("tiles").innerHTML = `<div class="empty">The paper account has not run yet.</div>`; return; }
+  const eq = p.equity, last = p.last || {}, cur = eq.length ? eq[eq.length - 1].equity : p.initial;
+  const prices = last.prices || {}, bal = last.balances || {};
+  const invested = Object.entries(bal).filter(([k]) => k !== "USD").reduce((a, [k, q]) => a + q * (prices[k + "/USD"] || 0), 0);
+  $("paper-sub").textContent = `Started ${p.start ? p.start.slice(0, 10) : "–"} · runs daily at 08:20 (00:20 UTC) · last decision on the bar closing ${last.decision_time ? last.decision_time.slice(0, 10) : "–"}`;
+  const tiles = [
+    ["Account value", usd(cur), `started with ${usd(p.initial)}`],
+    ["Return since start", pct(cur / p.initial - 1, 2), `${eq.length} daily run${eq.length === 1 ? "" : "s"} so far`],
+    ["Invested now", pct(cur > 0 ? invested / cur : 0), `${usd(invested)} in coins, ${usd(bal.USD)} cash`],
+    ["Market mood (regime)", last.regime == null ? "–" : num(last.regime), "1.00 = normal size; lower = sizes cut because volatility is high"],
+  ];
+  $("tiles").innerHTML = tiles.map(([l, v, h]) => `<div class="card tile"><div class="label">${l}</div><div class="value">${v}</div><div class="hint">${esc(h)}</div></div>`).join("");
+  if (eq.length < 2) $("paper-chart").innerHTML = `<div class="empty">${usd(cur)} today. The line appears after the second daily run.</div>`;
+  else lineChart($("paper-chart"), eq.map(e => e.date), [{name: "Paper account", color: "--series-1", values: eq.map(e => e.equity)}],
+                 {fmt: v => "$" + Math.round(v).toLocaleString(), tipFmt: usd, aria: "Paper account value over time"});
+  const sc = last.scores || {}, pl = last.planned || {}, thr = last.s_entry ?? 0.1;
+  $("sig-sub").textContent = `Trend score from −1 (strong downtrend) to +1 (strong uptrend). A coin is bought only above +${thr.toFixed(2)} (the tick mark).`;
+  const rows = Object.keys(sc).sort((a, b) => (sc[b] ?? -9) - (sc[a] ?? -9));
+  $("signals").innerHTML = `<tr><th>Coin</th><th>Trend score</th><th class="num">Score</th><th class="num">Target</th></tr>` +
+    (rows.length ? rows.map(s => {
+      const v = sc[s]; const w = v == null ? 0 : Math.min(Math.abs(v), 1) * 50;
+      const fill = v == null ? "" : `<span class="fill" style="${v >= 0 ? "left:50%" : "right:50%"};width:${w}%;background:var(${v >= 0 ? "--pos" : "--neg"})"></span>`;
+      return `<tr><td>${esc(s.replace("/USD", ""))}</td><td><div class="bar" title="${v == null ? "no score" : v.toFixed(3)}">${fill}<span class="zero"></span><span class="thr" style="left:${50 + thr * 50}%"></span></div></td>
+        <td class="num">${v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(2)}</td><td class="num">${pct(pl[s] || 0)}</td></tr>`;
+    }).join("") : `<tr><td colspan="4" class="empty">Scores appear after the next daily run.</td></tr>`);
+  $("fills").innerHTML = p.fills.length ? `<tr><th>Decision bar</th><th>Coin</th><th>Side</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Fee</th></tr>` +
+    p.fills.slice().reverse().map(f => `<tr><td>${f.decision_time.slice(0, 10)}</td><td>${esc(f.symbol)}</td><td>${f.side}</td><td class="num">${f.qty.toPrecision(4)}</td><td class="num">${usd(f.price)}</td><td class="num">$${f.fee.toFixed(2)}</td></tr>`).join("")
+    : `<tr><td class="empty">No paper trades yet. The bot is holding cash because no coin's trend score is above the entry level.</td></tr>`;
+}
+
+function renderBacktest() {
+  const bts = DATA.backtests;
+  if (!bts.length) { $("bt-chart").innerHTML = `<div class="empty">No backtest results found.</div>`; return; }
+  $("bt-pick").innerHTML = bts.map((b, i) => `<button aria-pressed="${i === BT}" data-i="${i}">${esc(b.label)}</button>`).join("");
+  $("bt-pick").querySelectorAll("button").forEach(b => b.onclick = () => { BT = +b.dataset.i; renderBacktest(); });
+  const b = bts[BT], s = b.series;
+  $("bt-note").textContent = b.note;
+  const ser = [{name: "Engine 1", color: "--series-1", values: s.engine}, {name: "Hold BTC", color: "--series-2", values: s.btc}];
+  $("bt-legend").innerHTML = ser.map(x => `<span><span class="sw" style="background:var(${x.color})"></span>${x.name}</span>`).join("");
+  lineChart($("bt-chart"), s.dates, ser, {log: true, endLabels: true, height: 300, fmt: v => v >= 1000 ? (v / 1000) + "k" : v,
+    tipFmt: v => v == null ? "–" : v.toFixed(1), aria: "Growth of 100: Engine 1 versus holding BTC"});
+  const every = Math.max(1, Math.round(s.dates.length / 60));
+  $("bt-table").innerHTML = `<tr><th>Date</th><th class="num">Engine 1</th><th class="num">Hold BTC</th></tr>` +
+    s.dates.map((d, i) => i % every === 0 || i === s.dates.length - 1 ? `<tr><td>${d}</td><td class="num">${s.engine[i].toFixed(1)}</td><td class="num">${s.btc[i].toFixed(1)}</td></tr>` : "").join("");
+  const e = b.stats.engine, c = b.stats.btc;
+  const rows = [["Total return", pct(e.total_return), pct(c.total_return)], ["Yearly return (CAGR)", pct(e.cagr), pct(c.cagr)],
+    ["Sharpe ratio (risk-adjusted)", num(e.sharpe), num(c.sharpe)], ["Worst drop (max drawdown)", pct(e.max_drawdown), pct(c.max_drawdown)]];
+  $("bt-stats").innerHTML = `<tr><th></th><th class="num">Engine 1</th><th class="num">Hold BTC</th></tr>` +
+    rows.map(r => `<tr><td>${r[0]}</td><td class="num">${r[1]}</td><td class="num">${r[2]}</td></tr>`).join("");
+  if (!b.gates) { $("gates").innerHTML = `<div class="sub">This backtest is informational; gates apply only to the pre-registered trial (pick the T2 view).</div>`; return; }
+  $("gates").innerHTML = Object.values(b.gates).map(g => `
+    <div class="gate" style="margin-top:6px"><b>${g.gate}</b>${statusMark(g.passed)}</div>` +
+    g.criteria.map(c => `<div class="gate">${statusMark(c.passed, true)}<span>${esc(c.name)}</span><span class="v">${typeof c.value === "number" ? num(c.value, 3) : esc(c.value)} (need ${esc(c.threshold)})</span></div>`).join("")).join("");
+}
+const statusMark = (ok, small) => `<span style="white-space:nowrap;flex:none;color:var(${ok ? "--good-text" : "--critical"});${small ? "" : "font-weight:600"}">${ok ? "✓ pass" : "✗ fail"}</span>`;
+
+async function load() {
+  DATA = await (await fetch("/api/data")).json();
+  $("rend").textContent = DATA.research_end;
+  $("updated").textContent = "Refreshed " + new Date().toLocaleTimeString();
+  renderPaper(DATA.paper); renderBacktest();
+}
+load(); setInterval(load, 5 * 60 * 1000);
+let rs; addEventListener("resize", () => { clearTimeout(rs); rs = setTimeout(() => DATA && (renderPaper(DATA.paper), renderBacktest()), 150); });
+</script>
+</body>
+</html>

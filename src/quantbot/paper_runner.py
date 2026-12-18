@@ -142,7 +142,12 @@ def run_cycle(cfg: dict, broker: Broker, panel: Panel, state_db: str | Path, run
             "replay_equity": plan["equity"], "w_broker_before": w_broker,
             "tracking_abs_weight_diff": float(sum(abs(plan["w_planned"][s] - bal1.get(s.split("/")[0], 0.0)
                                                       * px[s] / eq1) for s in panel.symbols)) if eq1 > 0 else None,
-            "halted_in_replay": plan["halted"], "n_orders": len(orders)}
+            "halted_in_replay": plan["halted"], "n_orders": len(orders),
+            "scores": {s: (None if not np.isfinite(v) else float(v)) for s, v in feats.s_ts.iloc[-1].items()},
+            "eligible": {s: bool(v) for s, v in panel.eligible.iloc[-1].items()},
+            "regime": float(reg.iloc[-1]) if np.isfinite(reg.iloc[-1]) else None,
+            "s_entry": float(cfg["signal"]["s_entry"]), "prices": px,
+            "fills": [f.__dict__ for f in fills]}
     with sqlite3.connect(state_db) as con:
         con.execute("CREATE TABLE IF NOT EXISTS snapshots (ts TEXT, payload TEXT)")
         con.execute("INSERT INTO snapshots VALUES (?,?)",

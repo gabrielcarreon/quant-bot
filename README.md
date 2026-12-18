@@ -35,6 +35,14 @@ $env:PYTHONPATH="src"; .venv\Scripts\python -m quantbot.research   # Phase 4 run
 | Phase 4 pipeline | `research.py` | end-to-end run on real data |
 | Phase 5 paper cycle | `paper_runner.py` (shares the backtester's decision code via `plan_last`) | `tests/integration/test_paper_runner.py` |
 
+## Daily paper run and dashboard
+
+- **Schedule:** `setup_schedule.ps1` registers the Windows task "QuantBot Paper Cycle". It runs `run_paper.ps1` daily at 08:20 local (00:20 UTC) and writes output to `logs/paper.log`.
+- **Dashboard:** `$env:PYTHONPATH="src"; .venv\Scripts\python -m quantbot.dashboard` serves http://127.0.0.1:8050, on this machine only.
+  - It shows the paper account, today's signals, the research-period backtests and the gates.
+  - It is read-only: it places no orders.
+  - Research series stop at 2024-07-05, so the holdout stays sealed.
+
 ## Not built yet
 
 - Alpaca paper adapter is built and tested against a fake; it has not been run with real paper keys.
