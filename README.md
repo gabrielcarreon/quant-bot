@@ -1,0 +1,43 @@
+# quant-bot: Engine 1 (paper-first, formula-only trend following)
+
+This is a research and paper-trading system implementing `docs/DEVELOPER-AGENT-PLAN.md` (v2). Every trading decision comes from a formula in plan Sections 3–4. **Live trading is hard-disabled in this build** (`execution/live_guard.py`). No real capital is used.
+
+## Setup and run
+
+```powershell
+uv venv .venv --python 3.12
+uv pip install --python .venv numpy pandas scipy pyyaml ccxt pytest hypothesis
+.venv\Scripts\python -m pytest            # 66 tests
+$env:PYTHONPATH="src"; .venv\Scripts\python -m quantbot.research   # Phase 4 run -> runs/<timestamp>/report.md
+```
+
+`research` downloads public daily bars from the venue in `configs/engine1_default.yaml` (Bitstamp; read-only, no keys) and caches them in `data/bars.sqlite`. It logs every trial to the hash-chained `data/trials_log.csv` and writes signed gate reports. The final holdout is read only if G1 and G2 pass, and only once per dataset (`data/holdout_access.json`).
+
+## Traceability (plan section → module → tests)
+
+| Plan | Module | Tests |
+|---|---|---|
+| 3.1 data rules 1–10 | `data/cleaning.py`, `data/universe.py`, `data/sources_ccxt.py`, `data/storage.py` | `tests/unit/test_data.py` |
+| 3.2 EWMA, Rogers–Satchell, floor, Wilder ATR | `math_core/volatility.py` | `test_math_core.py`, `test_engine1.py` |
+| 3.3 TSMOM, overlay, hysteresis | `strategies/tsmom.py`, `strategies/xsec.py`, `portfolio/sizing.py` | lookahead-invariance (incl. hypothesis), scale, time-shift, bounds |
+| 3.4 regime Option A | `strategies/regime.py` | via engine tests |
+| 3.5 sizing, caps, Kelly cap, port-vol | `portfolio/sizing.py` | no-leverage property test, Kelly, port-vol |
+| 3.6 band (v2 sign fix) | `portfolio/rebalance.py` | `test_band_moves_to_nearest_edge` |
+| 3.7 R1–R8 | `risk/limits.py`, `backtest/engine.py` | kill switch, stale asset, risk functions |
+| 3.8 costs | `backtest/costs.py` | cost monotonicity, cash/fee conservation |
+| 4.1 metrics + benchmarks | `validation/metrics.py`, `backtest/runner.py` | metrics, benchmark run |
+| 4.2–4.3 PSR, DSR, MinTRL, haircut, trials log | `validation/psr_dsr.py`, `validation/trials_log.py` | DSR and Harvey–Liu paper fixtures, append-only chain |
+| 4.3 PBO (CSCV) | `validation/pbo.py` | noise ≈ 0.5, real edge ≈ 0 |
+| 4.4 walk-forward, bootstrap | `validation/walkforward.py`, `validation/bootstrap.py` | embargo, no overlap, determinism |
+| 4.6 gates + holdout guard | `validation/gates.py` | signatures, PBO gating, holdout once |
+| 5.4 state machine, idempotency, lock | `execution/state_machine.py`, `execution/paper_internal.py` | `tests/integration/test_execution.py` |
+| 5.6 live guard | `execution/live_guard.py` | blocks even with all approvals present |
+| Phase 4 pipeline | `research.py` | end-to-end run on real data |
+| Phase 5 paper cycle | `paper_runner.py` (shares the backtester's decision code via `plan_last`) | `tests/integration/test_paper_runner.py` |
+
+## Not built yet
+
+- Alpaca paper adapter is built and tested against a fake; it has not been run with real paper keys.
+- No scheduler: the paper cycle runs once per manual invocation (run it daily after 00:00 UTC).
+- HMM regime (Option B).
+- Engine 2.

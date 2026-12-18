@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+/data/*
+!/data/trials_log.csv
+/logs/
+/runs/
+*.sqlite
+*.db
+APPROVAL_LIVE*

@@ -1,0 +1,84 @@
+# Engine 1 pre-registered defaults (plan v2, 18 Dec 2026).
+# Every change to any value here is a TRIAL and must be logged (validation/trials_log.py).
+market: crypto
+timeframe: 1d
+
+data:
+  venue: bitstamp            # one reputable venue for prices AND volume (plan 3.1 rule 7)
+  quote: USD
+  symbols: [BTC/USD, ETH/USD, XRP/USD, LTC/USD, BCH/USD, LINK/USD, XLM/USD, ADA/USD, SOL/USD, DOGE/USD]
+  since: "2014-01-01"
+
+cleaning:
+  g_max: 2
+  w_warm: 30
+  outlier_k: 10.0
+  outlier_window: 90
+
+universe:
+  v_min_quote: 1000000       # median 30-bar quote volume (USD) on the venue
+  vol_window: 30
+  warmup: 30                 # L_min = max(horizons) + warmup
+
+volatility:
+  halflife: 30               # within 20-60 (Harvey et al. 2018)
+  init_window: 30
+  floor_quantile: 0.05
+  floor_min_periods: 60
+  use_range_estimator: true  # Rogers-Satchell cross-check; sizing vol = max(EWMA, RS)
+
+signal:
+  horizons: [14, 28, 56, 112, 224]
+  alpha_xsec: 0.0            # cross-sectional overlay OFF by default (plan v2, E8-E10)
+  xsec_max_h: 28
+  s_entry: 0.10              # buy/hold spread (Novy-Marx & Velikov 2016)
+
+regime:
+  enabled: true              # Option A: volatility-ratio multiplier
+  short_halflife: 10
+  long_halflife: 90
+  m_min: 0.25
+
+sizing:                      # 3.5 as written: weight scales with signal strength (conservative; decision 18 Dec 2026)
+  sigma_target: 0.20         # annualized, fixed ex-ante
+  w_max: 0.35
+  max_positions: 5
+  kelly_c: 0.25
+  kappa: null                # Kelly cap inactive unless kappa is estimated on a training fold
+  cov_halflife: 30
+  port_vol_tolerance: 1.25
+
+rebalance:
+  delta_min: 0.02
+  k_delta: 10.0
+  min_notional: 10.0         # quote currency
+
+costs:                       # Coins.ph Tier 0 taker as the conservative base case
+  fee: 0.0015
+  spread: 0.0005             # full quoted spread s (fraction of mid)
+  slippage: 0.0005           # eta
+
+risk:
+  k_stop: 3.0                # R1 trailing ATR stop
+  atr_n: 14
+  loss_day_mult: 3.0         # R2: l_day = max(floor, mult * sigma_target / sqrt(A))
+  loss_day_floor: 0.03
+  dd1: 0.10                  # R3
+  dd2: 0.25
+  g_min: 0.25
+  dd_max: 0.30               # R4 kill switch
+  max_order_frac: 0.50       # R8 fat-finger
+
+backtest:
+  initial_equity: 10000.0
+  fill: open                 # open of t+1; "close" = delayed-execution stress scenario
+  missed_rebalance_frac: 0.0
+  seed: 7
+
+validation:
+  holdout_start: "2024-07-06"   # FROZEN calendar date (decision 18 Dec 2026); never moves with refreshes
+  train_len: 730
+  test_len: 180
+  scheme: rolling
+  trial_budget: 45
+  pbo_partitions: 16
