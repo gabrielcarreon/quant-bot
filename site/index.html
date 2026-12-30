@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Trading lab</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230;
+  --pos: #257de0; --neg: #ec4647; --mid: #efefef;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #111111; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624;
+    --pos: #338ced; --neg: #eb6263; --mid: #383838; --good-text: #0aac23;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 4px; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h2 { font-size: 16px; margin: 0 0 2px; font-weight: 620; }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 13px; background: var(--surface-1); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+section { margin-top: 28px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .hint { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); font-size: 13px; }
+th { color: var(--text-secondary); font-weight: 550; }
+td.num, th.num { text-align: right; }
+.chart { position: relative; margin-top: 10px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.axis text { fill: var(--text-secondary); font-size: 11px; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+  white-space: nowrap; display: none; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
+.sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 10px 0 2px; }
+.seg button { border: 0; background: transparent; color: var(--text-primary); padding: 6px 12px; font: inherit; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--mid); font-weight: 600; }
+.empty { color: var(--text-secondary); padding: 28px 0; text-align: center; }
+.gate { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 13px; }
+.gate .v { color: var(--text-secondary); margin-left: auto; font-variant-numeric: tabular-nums; }
+.bar { position: relative; height: 12px; background: var(--mid); border-radius: 4px; min-width: 120px; }
+.bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.bar .zero { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--text-secondary); left: 50%; }
+.bar .thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-primary); }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
+.scroll { max-height: 280px; overflow: auto; }
+.x { overflow-x: auto; }
+.x th, .x td { white-space: nowrap; }
+.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
+.minis svg { display: block; width: 100%; height: 70px; margin-top: 8px; }
+.mini-v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.journal { list-style: none; margin: 8px 0 0; padding: 0; }
+.journal li { padding: 10px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+.journal li:last-child { border-bottom: 0; }
+.row { display: flex; justify-content: space-between; gap: 12px; }
+.row b { font-weight: 620; }
+.gain { color: var(--good-text); } .loss { color: var(--neg); }
+ul.notes { margin: 8px 0 0; padding-left: 18px; }
+.btn { margin-top: 10px; padding: 8px 14px; font: inherit; border-radius: 8px; cursor: pointer; border: 1px solid var(--border);
+  background: var(--mid); color: var(--text-primary); }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <header><h1>Trading lab</h1><span class="pill">Paper money only</span></header>
+  <div class="sub" id="updated" role="status">Loading…</div>
+  <div id="body" hidden>
+    <section>
+      <h2>The lab</h2>
+      <div class="sub" id="lab-sub"></div>
+      <div id="lab-on">
+        <div class="minis" id="minis"></div>
+        <div class="card" style="margin-top:12px"><h2>Scoreboard</h2>
+          <div class="sub">R is profit after costs divided by the amount risked. +0.10R means 10 cents per dollar risked.</div>
+          <div class="x"><table id="score"></table></div></div>
+        <div class="grid2">
+          <div class="card"><h2>What we learned</h2><div class="sub" id="rev-sub"></div><ul class="notes" id="notes"></ul></div>
+          <div class="card"><h2>Trade journal</h2><div class="sub">Newest first</div><ul class="journal" id="journal"></ul>
+            <button class="btn" id="more" hidden>Show more</button></div>
+        </div>
+      </div>
+    </section>
+    <section class="card" id="tests" hidden>
+      <h2>How each idea did on old data</h2><div class="sub" id="tests-sub"></div>
+      <div class="x"><table id="tests-t"></table></div>
+    </section>
+    <section class="grid2">
+      <div class="card"><h2>Spot bot</h2><div class="sub" id="spot-sub"></div><div class="x"><table id="spot"></table></div></div>
+      <div class="card"><h2>Futures bot</h2><div class="sub" id="fut-sub"></div><div class="x"><table id="fut"></table></div></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const usd = x => x == null ? "–" : "$" + x.toLocaleString(undefined, {maximumFractionDigits: 0});
+const sign = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d);
+const R = x => x == null ? "–" : `<span class="${x > 0 ? "gain" : x < 0 ? "loss" : ""}">${sign(x)}R</span>`;
+const when = t => new Date(t.replace(" ", "T"));
+const show = t => when(t).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+const NAME = {breakout: "Breakout", follow: "Follow", funding: "Funding", strength: "Strength", random: "Random", snapback: "Snapback"};
+const IDEA = {breakout: "Follows a move out of a tight range", follow: "Follows a sudden big move", funding: "Trades against crowded positions",
+  strength: "Long the strongest coins, short the weakest", random: "Coin flips: the bar to beat"};
+const EXIT = {stop: "hit its stop", target: "hit its target", time: "closed after 24 hours"};
+const table = (head, rows) => "<tr>" + head.map((h, i) => `<th class="${i ? "num" : ""}">${h}</th>`).join("") + "</tr>" +
+  rows.map(r => "<tr>" + r.map((c, i) => `<td class="${i ? "num" : ""}">${c}</td>`).join("") + "</tr>").join("");
+let D = null, SHOWN = 10;
+
+function mini(p, l) {
+  const y = l.curve[p] || [], all = Object.keys(NAME).flatMap(k => l.curve[k] || []);
+  let svg = '<div class="sub" style="margin-top:8px">Line starts after two days of closed trades</div>';
+  if (y.length > 1) {
+    const lo = Math.min(l.book, ...all), hi = Math.max(l.book, ...all), sp = hi - lo || 1;
+    const path = a => a.map((v, i) => `${i ? "L" : "M"}${(i / (a.length - 1) * 200).toFixed(1)} ${(66 - (v - lo) / sp * 62).toFixed(1)}`).join("");
+    const base = 66 - (l.book - lo) / sp * 62;
+    svg = `<svg viewBox="0 0 200 70" preserveAspectRatio="none" role="img" aria-label="${NAME[p]} account value over time">
+      <line x1="0" x2="200" y1="${base}" y2="${base}" stroke="var(--grid)" vector-effect="non-scaling-stroke"/>
+      ${p === "random" ? "" : `<path d="${path(l.curve.random)}" fill="none" stroke="var(--text-secondary)" stroke-width="1" vector-effect="non-scaling-stroke"/>`}
+      <path d="${path(y)}" fill="none" stroke="var(--series-1)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  }
+  return `<div class="card"><h2>${NAME[p]}</h2><div class="sub">${IDEA[p]}</div><div class="mini-v" style="margin-top:6px">${usd(l.books[p])}</div>${svg}</div>`;
+}
+function journal(l) {
+  $("journal").innerHTML = l.trades.slice(0, SHOWN).map(t => {
+    const w = t.why, price = x => "$" + Number(x.toPrecision(6));
+    return `<li><div class="row"><b>${NAME[t.player] || esc(t.player)}: ${t.side > 0 ? "long" : "short"} ${esc(t.coin)}</b><span>${t.closed ? R(t.r) : "Open"}</span></div>
+      <div class="sub">${show(t.opened)} at ${price(t.entry)}. ${t.closed ? `${EXIT[t.reason]} at ${price(t.exit)}, ${sign(t.pnl, 2)} USD.`.replace(/^./, c => c.toUpperCase()) : `Held ${t.age} hours.`}</div>
+      <div class="sub">Best ${sign(t.best)}R, worst ${sign(t.worst)}R before costs. ${w.with_btc ? "With" : "Against"} BTC's 7-day trend, ${w.vol_high ? "high" : "low"} volatility.</div></li>`;
+  }).join("") || '<li class="sub">No trades yet.</li>';
+  $("more").hidden = l.trades.length <= SHOWN;
+}
+function render() {
+  const l = D.lab, age = (Date.now() - when(D.generated)) / 36e5;
+  $("body").hidden = false;
+  $("updated").textContent = `Updated ${show(D.generated)}` + (age > 3 ? `. That is ${Math.round(age)} hours ago, so the PC that runs the bots may be off.` : "");
+  $("lab-on").hidden = !l.started;
+  if (!l.started) $("lab-sub").textContent = "Not started yet. Each strategy begins with $10,000 of simulated money.";
+  else {
+    $("lab-sub").textContent = `Five strategies, $10,000 of simulated money each. Started ${show(l.started)}. ${l.open} open ${l.open === 1 ? "trade" : "trades"}. In each chart the thin line is Random.`;
+    const ps = Object.keys(l.books);
+    $("minis").innerHTML = ps.map(p => mini(p, l)).join("");
+    $("score").innerHTML = table(["Strategy", "Trades", "Average", "Last 7 days", "Win rate", "Verdict"], ps.map(p => { const v = l.live.players[p];
+      return [NAME[p], v.trades, R(v.mean_r), R(v.week_trades ? v.week_r : null), v.win_rate == null ? "–" : Math.round(v.win_rate * 100) + "%", esc(v.verdict)]; }));
+    $("rev-sub").textContent = l.review ? `Weekly review ${l.review.week}. Position sizes follow it.` : "First weekly review comes when the next week starts. Until then, live notes:";
+    $("notes").innerHTML = (l.review || l.live).notes.map(n => `<li>${esc(n)}</li>`).join("");
+    journal(l);
+  }
+  const t = Object.entries(D.lab_tests); $("tests").hidden = !t.length;
+  if (t.length) {
+    $("tests-sub").textContent = `${t[0][1].start} to ${t[0][1].end}. None passed all the checks. Follow was invented after seeing Snapback fail on this same data, so its result here proves nothing.`;
+    $("tests-t").innerHTML = table(["Strategy", "Trades", "Before costs", "After costs", "Passed"], t.map(([p, s]) => [NAME[p], s.trades.toLocaleString(), R(s.before_costs_r), R(s.mean_r), p === "random" ? "Control" : s.survives ? "Yes" : "No"]));
+  }
+  const s = D.spot, e = s.equity.at(-1);
+  $("spot-sub").textContent = e ? `${usd(e.equity)} after ${s.equity.length} daily runs, ${s.fills.length} trades. Buys above +0.10.` : "Not started yet.";
+  if (s.scores) $("spot").innerHTML = table(["Coin", "Trend score"], Object.entries(s.scores).sort((a, b) => b[1] - a[1]).map(([k, v]) => [esc(k.split("/")[0]), sign(v)]));
+  const f = D.futures, fe = f.equity && f.equity.at(-1);
+  $("fut-sub").textContent = f.started ? `${usd(fe.equity)}. ${f.halted ? "Stopped by its safety limit." : "Running."}` : "Not started yet.";
+  if (f.started) $("fut").innerHTML = table(["Coin", "Trend score", "Position"], Object.entries(f.coins).map(([k, c]) => [esc(k), sign(c.score), c.qty ? (c.qty > 0 ? "Long " : "Short ") + usd(Math.abs(c.qty * c.price)) : "None"]));
+}
+$("more").onclick = () => { SHOWN += 20; journal(D.lab); };
+async function load() {
+  try { const r = await fetch("data.json", {cache: "no-store"}); if (!r.ok) throw 0; D = await r.json(); }
+  catch { if (!D) $("updated").textContent = "No data here yet. It appears after the first update from the PC that runs the bots."; return; }
+  render();
+}
+load(); setInterval(load, 300000);
+</script>
+</body>
+</html>

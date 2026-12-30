@@ -1,9 +1,10 @@
-"""Local read-only performance dashboard.
+"""Local performance dashboard.
 
     python -m quantbot.dashboard            -> http://127.0.0.1:8050
 
-Shows the paper account (from runs/paper/) and the research-period backtests. It only READS
-files; it places no orders and changes no state. Research series are cut at the end of the
+Shows the paper account (from runs/paper/) and the research-period backtests. It places
+no orders. The /futures page can also save the futures bot's paper settings (configs/futures.yaml) and
+run research backtests, which are logged as trials. Research series are cut at the end of the
 research period, so the sealed holdout's performance is never computed or shown.
 """
 from __future__ import annotations
@@ -119,8 +120,59 @@ def payload() -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
+    def _local(self) -> bool:
+        """Only this machine's own pages may use the server (blocks DNS rebinding and cross-site posts)."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in hosts and (origin is None or origin in {f"http://{h}" for h in hosts})
+
+    def _json(self, code: int, obj: dict):
+        body = json.dumps(obj, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        from .futures import web
+        action = {"/api/futures/backtest": web.run_backtest, "/api/futures/settings": web.save}.get(self.path)
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = -1
+        # Read the body even when refusing, so the client gets the answer instead of a reset.
+        raw = self.rfile.read(size) if 0 < size <= 2000 else b""
+        if not self._local() or self.headers.get("Content-Type") != "application/json":
+            return self._json(403, {"error": "Request refused."})
+        if action is None:
+            return self._json(404, {"error": "Not found."})
+        try:
+            if not raw:
+                raise ValueError("bad request size")
+            self._json(200, action(json.loads(raw)))
+        except (ValueError, TypeError) as exc:
+            self._json(400, {"error": str(exc)})
+        except Exception as exc:
+            self._json(500, {"error": f"{type(exc).__name__}: {exc}"[:300]})
+
     def do_GET(self):
-        if self.path.startswith("/api/data"):
+        if not self._local():
+            self.send_error(403)
+            return
+        if self.path == "/api/futures":
+            from .futures import web
+            return self._json(200, web.state())
+        if self.path == "/data.json":
+            from . import site
+            return self._json(200, site.payload())
+        if self.path == "/lab":
+            body, ctype = (ROOT / "site" / "index.html").read_bytes(), "text/html; charset=utf-8"
+        elif self.path == "/futures":
+            from .futures import web
+            body, ctype = web.HTML.read_bytes(), "text/html; charset=utf-8"
+        elif self.path.startswith("/api/data"):
             body, ctype = json.dumps(payload()).encode(), "application/json"
         elif self.path in ("/", "/index.html"):
             body, ctype = HTML.read_bytes(), "text/html; charset=utf-8"

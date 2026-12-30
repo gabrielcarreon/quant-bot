@@ -13,3 +13,7 @@ __pycache__/
 *.sqlite
 *.db
 APPROVAL_LIVE*
+
+/site/data.json
+/site/data.tmp
+/site/.vercel/

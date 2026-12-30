@@ -40,8 +40,32 @@ $env:PYTHONPATH="src"; .venv\Scripts\python -m quantbot.research   # Phase 4 run
 - **Schedule:** `setup_schedule.ps1` registers the Windows task "QuantBot Paper Cycle". It runs `run_paper.ps1` daily at 08:20 local (00:20 UTC) and writes output to `logs/paper.log`.
 - **Dashboard:** `$env:PYTHONPATH="src"; .venv\Scripts\python -m quantbot.dashboard` serves http://127.0.0.1:8050, on this machine only.
   - It shows the paper account, today's signals, the research-period backtests and the gates.
-  - It is read-only: it places no orders.
+  - It places no orders. The spot page is read-only; the futures page can save the futures bot's paper settings.
   - Research series stop at 2024-07-05, so the holdout stays sealed.
+
+## Futures bot (paper only)
+
+Same trend signal on ten perpetual futures, long and short, with funding and liquidation modelled. It is separate from the spot bot. It has **not** passed validation: see `docs/F1_FUTURES_RUN.md` and `docs/PREREG_F1_futures.md`.
+
+- **Settings:** `configs/futures.yaml`, or http://127.0.0.1:8050/futures while the dashboard is running. Aggressiveness (1-10), candle size, trend speed, hours between decisions, direction.
+- **Backtest:** `.venv\Scripts\python -m quantbot.futures backtest --aggressiveness 5 --timeframe 4h`. Stops at 2024-07-05 and is logged as a trial.
+- **One paper run:** `.venv\Scripts\python -m quantbot.futures paper`. Repeating a run on the same candle does not trade again.
+- **Schedule:** `setup_futures_schedule.ps1` registers an hourly paper run without a visible window. Log: `logs/futures_paper.log`.
+- **Missed runs:** funding and liquidation are applied for the missed time, then one decision is made at the current price.
+- **After the kill switch or a liquidation** the account stays flat. To start again, rename `runs/futures_paper`.
+- **Code:** `src/quantbot/futures/`. The backtest and the paper account share one engine. There is no order-sending code.
+
+## Strategy lab (paper only)
+
+Four simple hourly strategies and a random control compete with 10,000 USD of simulated money each, at most 20 new trades a day in total. Rules: `docs/PREREG_L1_lab.md`. No strategy passed on old data: `docs/L1_LAB_RUN.md`.
+
+- **One cycle:** `.venv\Scripts\python -m quantbot.lab paper`. **Schedule:** `setup_lab_schedule.ps1` (hourly, no window). Log: `logs/lab.log`.
+- **Journal and weekly review:** http://127.0.0.1:8050/lab while the dashboard is running. Sizes change only after 200 closed trades.
+- **Missed hours:** open trades are settled from the candles; new trades are opened only within 30 minutes of a candle's close.
+
+## Online dashboard (Vercel)
+
+`setup_online_dashboard.ps1` signs in to your own Vercel account, creates the site from `site/` and walks you through locking it to your login. After that, `run_lab.ps1` refreshes it every hour. The publisher uploads nothing unless it confirms that an anonymous visitor is turned away. The bots run on this PC, not on Vercel, so the page stops updating while the PC is off.
 
 ## Not built yet
 

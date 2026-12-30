@@ -1,0 +1,8 @@
+# Futures bot settings (paper trading only). Edit here or on the dashboard's futures page.
+# The paper bot uses new values from its next run.
+
+aggressiveness: 3      # 1 (calm) to 10 (extreme); changes position size only
+timeframe: 1d          # candle size: 1h, 4h or 1d
+trend_speed: normal    # fast, normal or slow
+rebalance_hours: 24    # hours between decisions: 1, 4, 8, 12, 24, 72, 168
+direction: both        # both, long_only or short_only
