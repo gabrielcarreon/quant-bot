@@ -30,7 +30,7 @@ def payload() -> dict:
     from .lab.paper import view as lab_view
     spot, fut = paper(), futures_view()
     tests = {}
-    for tag in ("l1", "l2"):
+    for tag in ("l1", "l2", "l3"):
         f = ROOT / "runs" / f"lab_{tag}" / "result.json"
         if f.exists():
             r = json.loads(f.read_text(encoding="utf-8"))

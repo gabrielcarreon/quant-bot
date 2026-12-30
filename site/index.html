@@ -103,6 +103,11 @@ ul.notes { margin: 8px 0 0; padding-left: 18px; }
         </div>
       </div>
     </section>
+    <section class="card" id="evo" hidden>
+      <h2>Self-improvement</h2><div class="sub" id="evo-sub"></div>
+      <div id="evo-live"></div>
+      <div class="x"><table id="evo-t"></table></div>
+    </section>
     <section class="card" id="tests" hidden>
       <h2>How each idea did on old data</h2><div class="sub" id="tests-sub"></div>
       <div class="x"><table id="tests-t"></table></div>
@@ -121,36 +126,49 @@ const sign = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : ""
 const R = x => x == null ? "–" : `<span class="${x > 0 ? "gain" : x < 0 ? "loss" : ""}">${sign(x)}R</span>`;
 const when = t => new Date(t.replace(" ", "T"));
 const show = t => when(t).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
-const NAME = {breakout: "Breakout", follow: "Follow", funding: "Funding", strength: "Strength", random: "Random", snapback: "Snapback"};
+const NAME = {breakout: "Breakout", follow: "Follow", funding: "Funding", strength: "Strength", random: "Random", snapback: "Snapback",
+  rsi_reversal: "RSI reversal", rsi_trend: "RSI trend"};
+const fam = p => (D.lab.evolution && D.lab.evolution.families[p]) || p;
+const nm = p => { const f = fam(p); return f === p ? NAME[p] || esc(p) : `${NAME[f]} v${esc(p.split("-").pop())}`; };
 const IDEA = {breakout: "Follows a move out of a tight range", follow: "Follows a sudden big move", funding: "Trades against crowded positions",
   strength: "Long the strongest coins, short the weakest", random: "Coin flips: the bar to beat"};
-const EXIT = {stop: "hit its stop", target: "hit its target", time: "closed after 24 hours"};
+const EXIT = {stop: "hit its stop", target: "hit its target", time: "closed at its time limit"};
 const table = (head, rows) => "<tr>" + head.map((h, i) => `<th class="${i ? "num" : ""}">${h}</th>`).join("") + "</tr>" +
   rows.map(r => "<tr>" + r.map((c, i) => `<td class="${i ? "num" : ""}">${c}</td>`).join("") + "</tr>").join("");
 let D = null, SHOWN = 10;
 
 function mini(p, l) {
-  const y = l.curve[p] || [], all = Object.keys(NAME).flatMap(k => l.curve[k] || []);
+  const y = l.curve[p] || [], all = Object.keys(l.books).flatMap(k => l.curve[k] || []);
   let svg = '<div class="sub" style="margin-top:8px">Line starts after two days of closed trades</div>';
   if (y.length > 1) {
     const lo = Math.min(l.book, ...all), hi = Math.max(l.book, ...all), sp = hi - lo || 1;
     const path = a => a.map((v, i) => `${i ? "L" : "M"}${(i / (a.length - 1) * 200).toFixed(1)} ${(66 - (v - lo) / sp * 62).toFixed(1)}`).join("");
     const base = 66 - (l.book - lo) / sp * 62;
-    svg = `<svg viewBox="0 0 200 70" preserveAspectRatio="none" role="img" aria-label="${NAME[p]} account value over time">
+    svg = `<svg viewBox="0 0 200 70" preserveAspectRatio="none" role="img" aria-label="${nm(p)} account value over time">
       <line x1="0" x2="200" y1="${base}" y2="${base}" stroke="var(--grid)" vector-effect="non-scaling-stroke"/>
       ${p === "random" ? "" : `<path d="${path(l.curve.random)}" fill="none" stroke="var(--text-secondary)" stroke-width="1" vector-effect="non-scaling-stroke"/>`}
       <path d="${path(y)}" fill="none" stroke="var(--series-1)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
   }
-  return `<div class="card"><h2>${NAME[p]}</h2><div class="sub">${IDEA[p]}</div><div class="mini-v" style="margin-top:6px">${usd(l.books[p])}</div>${svg}</div>`;
+  return `<div class="card"><h2>${nm(p)}</h2><div class="sub">${IDEA[fam(p)]}</div><div class="mini-v" style="margin-top:6px">${usd(l.books[p])}</div>${svg}</div>`;
 }
 function journal(l) {
   $("journal").innerHTML = l.trades.slice(0, SHOWN).map(t => {
     const w = t.why, price = x => "$" + Number(x.toPrecision(6));
-    return `<li><div class="row"><b>${NAME[t.player] || esc(t.player)}: ${t.side > 0 ? "long" : "short"} ${esc(t.coin)}</b><span>${t.closed ? R(t.r) : "Open"}</span></div>
+    return `<li><div class="row"><b>${nm(t.player)}: ${t.side > 0 ? "long" : "short"} ${esc(t.coin)}</b><span>${t.closed ? R(t.r) : "Open"}</span></div>
       <div class="sub">${show(t.opened)} at ${price(t.entry)}. ${t.closed ? `${EXIT[t.reason]} at ${price(t.exit)}, ${sign(t.pnl, 2)} USD.`.replace(/^./, c => c.toUpperCase()) : `Held ${t.age} hours.`}</div>
       <div class="sub">Best ${sign(t.best)}R, worst ${sign(t.worst)}R before costs. ${w.with_btc ? "With" : "Against"} BTC's 7-day trend, ${w.vol_high ? "high" : "low"} volatility.</div></li>`;
   }).join("") || '<li class="sub">No trades yet.</li>';
   $("more").hidden = l.trades.length <= SHOWN;
+}
+const STATUS = {failed: "Failed on old data", competing: "Competing now", champion: "Promoted", lost: "Lost its duel", replaced: "Later replaced"};
+function evolution(e) {
+  $("evo").hidden = !e;
+  if (!e) return;
+  $("evo-sub").textContent = `Each week the lab changes one setting of a strategy and tests it. ${e.tried} strategies tried so far, so a new one needs t of at least ${e.bar.toFixed(2)} on old data. Survivors then have to beat their parent over ${e.need_trades} live paper trades. ` +
+    (e.note || `${e.ideas_left} ideas left to try.`);
+  $("evo-live").innerHTML = e.challengers.filter(c => c.live).map(c => `<div class="sub" style="margin-top:8px"><b>${nm(c.id)} against ${nm(c.parent)}</b>: ${c.live.challenger.trades} and ${c.live.parent.trades} trades, ${R(c.live.challenger.mean_r)} and ${R(c.live.parent.mean_r)} on average.</div>`).join("");
+  $("evo-t").innerHTML = table(["Challenger", "Change", "After costs", "Parent", "t", "Checks passed", "Result"], e.challengers.map(c =>
+    [nm(c.id), esc(c.changed), R(c.mean_r), R(c.parent_r), `${sign(c.t)} of ${c.need.toFixed(2)}`, `${c.passed} of 5`, STATUS[c.status]]));
 }
 function render() {
   const l = D.lab, age = (Date.now() - when(D.generated)) / 36e5;
@@ -163,11 +181,12 @@ function render() {
     const ps = Object.keys(l.books);
     $("minis").innerHTML = ps.map(p => mini(p, l)).join("");
     $("score").innerHTML = table(["Strategy", "Trades", "Average", "Last 7 days", "Win rate", "Verdict"], ps.map(p => { const v = l.live.players[p];
-      return [NAME[p], v.trades, R(v.mean_r), R(v.week_trades ? v.week_r : null), v.win_rate == null ? "–" : Math.round(v.win_rate * 100) + "%", esc(v.verdict)]; }));
+      return [nm(p), v.trades, R(v.mean_r), R(v.week_trades ? v.week_r : null), v.win_rate == null ? "–" : Math.round(v.win_rate * 100) + "%", esc(v.verdict)]; }));
     $("rev-sub").textContent = l.review ? `Weekly review ${l.review.week}. Position sizes follow it.` : "First weekly review comes when the next week starts. Until then, live notes:";
     $("notes").innerHTML = (l.review || l.live).notes.map(n => `<li>${esc(n)}</li>`).join("");
     journal(l);
   }
+  evolution(l.evolution);
   const t = Object.entries(D.lab_tests); $("tests").hidden = !t.length;
   if (t.length) {
     $("tests-sub").textContent = `${t[0][1].start} to ${t[0][1].end}. None passed all the checks. Follow was invented after seeing Snapback fail on this same data, so its result here proves nothing.`;

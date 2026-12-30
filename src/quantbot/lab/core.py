@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -15,11 +17,24 @@ from ..math_core.volatility import ewma_variance
 
 PLAYERS = ("breakout", "snapback", "funding", "strength", "random")
 ROSTER = ("breakout", "follow", "funding", "strength", "random")  # paper lab, amendment L2
+RSI_PLAYERS = ("rsi_reversal", "rsi_trend")  # amendment L3, backtest only
 STOP, TARGET, HOLD = 1.0, 1.5, 24
 MAX_PER_DAY = 4
 RISK = 0.0025
 COST = FEE + SPREAD / 2 + SLIPPAGE
 DAY = 24
+
+
+class Exits(NamedTuple):
+    stop: float = STOP
+    target: float = TARGET
+    hold: int = HOLD
+
+
+EXITS = Exits()
+# Signal settings of the original players. Challengers change one of these or an exit (docs/PREREG_E1_evolution.md).
+DEFAULTS = {"breakout": {"hours": 48, "tight": 0.5}, "follow": {"hours": 4, "size": 3.0},
+            "funding": {"extreme": 0.95, "min_rate": 0.0003}, "strength": {"days": 7, "coins": 2}}
 
 
 @dataclass
@@ -54,7 +69,46 @@ def coin_flip(index: pd.DatetimeIndex, symbols: list[str]) -> tuple[np.ndarray, 
     return side, np.ones(side.shape)
 
 
-def prepare(raw: dict[str, pd.DataFrame], funding: pd.DataFrame) -> Market:
+def rsi(close: pd.DataFrame, n: int = 14) -> pd.DataFrame:
+    """Relative Strength Index with Wilder's smoothing."""
+    change = close.diff()
+    up, down = (x.ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+                for x in (change.clip(lower=0), -change.clip(upper=0)))
+    return 100 * up / (up + down)
+
+
+def signal(family: str, p: dict, x: SimpleNamespace) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Side (+1, -1 or 0) and signal strength for every hour and coin."""
+    if family == "breakout":
+        hi, lo = x.high.rolling(p["hours"]).max().shift(1), x.low.rolling(p["hours"]).min().shift(1)
+        width = (hi - lo) / x.close.shift(1) / x.d.shift(1)
+        month = width.rolling(30 * DAY, min_periods=30 * DAY)
+        tight = width < (month.median() if p["tight"] == 0.5 else month.quantile(p["tight"]))
+        up, down = tight & (x.close > hi), tight & (x.close < lo)
+        return (up.astype(int) - down.astype(int),
+                ((x.close - hi).where(up, lo - x.close) / x.close / x.d).fillna(0))
+    if family == "follow":
+        n = p["hours"]
+        move = np.log(x.close / x.close.shift(n)) / (x.vol1.shift(n) * math.sqrt(n))
+        return np.sign(move).where(move.abs() > p["size"], 0).fillna(0), move.abs().fillna(0)
+    if family == "funding":
+        f = x.funding
+        top = f.rolling("90D", min_periods=90).quantile(p["extreme"])
+        bottom = f.rolling("90D", min_periods=90).quantile(round(1 - p["extreme"], 6))
+        fs = -((f >= p["min_rate"]) & (f >= top)).astype(int) + ((f < 0) & (f <= bottom)).astype(int)
+        return fs.reindex(x.idx).fillna(0), f.abs().reindex(x.idx).fillna(0)
+    if family == "strength":
+        week = (np.log(x.close / x.close.shift(p["days"] * DAY)) / x.d).where(x.ok)
+        rank = week.rank(axis=1, method="first")
+        n = week.notna().sum(axis=1)
+        enough, daily = (n >= 5).to_numpy()[:, None], (x.idx.hour == 0)[:, None]
+        long_, short = rank.gt(n - p["coins"], axis=0) & enough & daily, rank.le(p["coins"]) & enough & daily
+        return long_.astype(int) - short.astype(int), week.abs().fillna(0)
+    raise ValueError(f"unknown strategy family: {family}")
+
+
+def prepare(raw: dict[str, pd.DataFrame], funding: pd.DataFrame, extra: dict | None = None) -> Market:
+    """`extra` maps a challenger's name to its (family, settings)."""
     cp = CleaningParams(freq="1h", g_max=2, w_warm=72)
     c = {s: clean_bars(d, s, cp)[0] for s, d in raw.items()}
     syms = sorted(c)
@@ -68,34 +122,20 @@ def prepare(raw: dict[str, pd.DataFrame], funding: pd.DataFrame) -> Market:
     ok = tradable & (close.notna().cumsum() >= 90 * DAY) & (volume >= 10_000_000) & (d > 0)
     side, power = {}, {}
 
-    hi, lo = high.rolling(48).max().shift(1), low.rolling(48).min().shift(1)
-    width = (hi - lo) / close.shift(1) / d.shift(1)
-    tight = width < width.rolling(30 * DAY, min_periods=30 * DAY).median()
-    up, down = tight & (close > hi), tight & (close < lo)
-    side["breakout"] = up.astype(int) - down.astype(int)
-    power["breakout"] = ((close - hi).where(up, lo - close) / close / d).fillna(0)
-
-    move = np.log(close / close.shift(4)) / (vol1.shift(4) * 2)
-    side["snapback"] = (-np.sign(move)).where(move.abs() > 3, 0).fillna(0)
-    power["snapback"] = move.abs().fillna(0)
-
-    side["follow"], power["follow"] = -side["snapback"], power["snapback"]
-
     f = funding.reindex(columns=syms)
-    top = f.rolling("90D", min_periods=90).quantile(0.95)
-    bottom = f.rolling("90D", min_periods=90).quantile(0.05)
-    fs = -((f >= 0.0003) & (f >= top)).astype(int) + ((f < 0) & (f <= bottom)).astype(int)
-    side["funding"] = fs.reindex(idx).fillna(0)
-    power["funding"] = f.abs().reindex(idx).fillna(0)
+    fr = SimpleNamespace(high=high, low=low, close=close, d=d, vol1=vol1, ok=ok, idx=idx, funding=f)
+    for name in DEFAULTS:
+        side[name], power[name] = signal(name, DEFAULTS[name], fr)
+    side["snapback"], power["snapback"] = -side["follow"], power["follow"]
+    for name, (family, params) in (extra or {}).items():
+        side[name], power[name] = signal(family, params, fr)
 
-    week = (np.log(close / close.shift(7 * DAY)) / d).where(ok)
-    rank = week.rank(axis=1, method="first")
-    n = week.notna().sum(axis=1)
-    long_ = rank.gt(n - 2, axis=0) & (n >= 5).to_numpy()[:, None]
-    short = rank.le(2) & (n >= 5).to_numpy()[:, None]
-    daily = (idx.hour == 0)[:, None]
-    side["strength"] = (long_ & daily).astype(int) - (short & daily).astype(int)
-    power["strength"] = week.abs().fillna(0)
+    x = rsi(close)
+    was = x.shift(1)
+    side["rsi_reversal"] = ((was <= 30) & (x > 30)).astype(int) - ((was >= 70) & (x < 70)).astype(int)
+    power["rsi_reversal"] = (was - 50).abs().fillna(0)
+    side["rsi_trend"] = ((was <= 70) & (x > 70)).astype(int) - ((was >= 30) & (x < 30)).astype(int)
+    power["rsi_trend"] = (x - 50).abs().fillna(0)
 
     ok_a = ok.to_numpy(bool)
     sides = {k: np.where(ok_a, v.to_numpy(float), 0).astype(np.int8) for k, v in side.items()}
@@ -106,16 +146,16 @@ def prepare(raw: dict[str, pd.DataFrame], funding: pd.DataFrame) -> Market:
                   funding_per_bar(f, idx, syms), ok_a, sides, powers)
 
 
-def exit_in_bar(side: int, entry: float, d: float, age: int, o: float, h: float, l: float, c: float
-                ) -> tuple[float, str] | None:
+def exit_in_bar(side: int, entry: float, d: float, age: int, o: float, h: float, l: float, c: float,
+                x: Exits = EXITS) -> tuple[float, str] | None:
     """Exit price and reason if the trade ends in this candle. `age` counts candles held, from 1."""
-    stop, target = entry * (1 - side * STOP * d), entry * (1 + side * TARGET * d)
+    stop, target = entry * (1 - side * x.stop * d), entry * (1 + side * x.target * d)
     worst, best = (l, h) if side > 0 else (h, l)
     if side * (worst - stop) <= 0:
         return (o if age > 1 and side * (o - stop) <= 0 else stop), "stop"
     if side * (best - target) >= 0:
         return target, "target"
-    return (c, "time") if age >= HOLD else None
+    return (c, "time") if age >= x.hold else None
 
 
 @dataclass
@@ -129,24 +169,24 @@ class Outcomes:
     reason: np.ndarray     # 0 stop, 1 target, 2 time
 
 
-def outcomes(m: Market, cost: float = COST) -> Outcomes:
+def outcomes(m: Market, cost: float = COST, x: Exits = EXITS) -> Outcomes:
     T, N = m.close.shape
     shape = (2, T, N)
     exit_, fund = np.full(shape, np.nan), np.zeros(shape)
     bars, reason = np.zeros(shape, np.int8), np.full(shape, -1, np.int8)
     entry = np.full((T, N), np.nan)
     entry[:-1] = m.open[1:]
-    n = T - HOLD
+    n = T - x.hold
     for j, side in enumerate((1, -1)):
         e = entry[:n]
-        stop, target = e * (1 - side * STOP * m.d[:n]), e * (1 + side * TARGET * m.d[:n])
+        stop, target = e * (1 - side * x.stop * m.d[:n]), e * (1 + side * x.target * m.d[:n])
         live = np.isfinite(e) & np.isfinite(m.d[:n])
-        for k in range(1, HOLD + 1):
+        for k in range(1, x.hold + 1):
             o, h, l, c = (x[k:n + k] for x in (m.open, m.high, m.low, m.close))
             worst, best = (l, h) if side > 0 else (h, l)
             s = live & (side * (worst - stop) <= 0)
             g = live & ~s & (side * (best - target) >= 0)
-            last = live & ~s & ~g & (k == HOLD)
+            last = live & ~s & ~g & (k == x.hold)
             gap = s & (k > 1) & (side * (o - stop) <= 0)
             for hit, px, code in ((s, np.where(gap, o, stop), 0), (g, target, 1), (last, c, 2)):
                 exit_[j, :n][hit] = px[hit]
@@ -158,7 +198,7 @@ def outcomes(m: Market, cost: float = COST) -> Outcomes:
     ratio = exit_ / entry
     gross = np.stack([ratio[0] - 1, 1 - ratio[1]])
     paid = cost * (1 + ratio)
-    return Outcomes((gross - paid - fund) / (STOP * m.d), gross, paid, fund, bars, reason)
+    return Outcomes((gross - paid - fund) / (x.stop * m.d), gross, paid, fund, bars, reason)
 
 
 def play(m: Market, out: Outcomes, side: np.ndarray, power: np.ndarray) -> pd.DataFrame:

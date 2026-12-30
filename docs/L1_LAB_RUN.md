@@ -20,3 +20,16 @@ Figures are averages per trade. The random control earned almost exactly zero be
 - Costs of about 0.06R per trade are larger than any edge found in L1.
 - Snapback lost money before costs: sudden large moves tended to continue. The reversed version (follow, L2) beat 99% of random players but earned its profit in 2020 and 2021 and was not significant (t = 0.71). It was derived from this same data, so only new paper trades can support it.
 - Funding was the best of the original four and still did not cover its costs.
+
+# Trial set L3: RSI
+
+Run 30 December 2026 under amendment L3, on the same period. **Outcome: neither variant survived; both failed all four checks.**
+
+| Player | Trades | Win rate | Before costs | Costs | After costs | t (need 2.69) | Beats random players | First half / second half |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| rsi_reversal | 4494 | 49% | +0.002R | 0.058R | -0.052R | -2.85 | 60% | -0.050 / -0.053 |
+| rsi_trend | 4353 | 42% | +0.003R | 0.059R | -0.061R | -3.03 | 26% | -0.020 / -0.097 |
+
+- Before costs both earned about zero, like the random control: these RSI signals carried no measurable information here.
+- Only the textbook settings (14 candles, 30/70) were tested, on hourly candles with the lab's shared exits.
+- The paper roster is unchanged. Reproduce with `run(RSI_PLAYERS, "L3", 2.69)` from `quantbot.lab.research`.

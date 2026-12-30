@@ -16,7 +16,7 @@ import pandas as pd
 from ..config import ROOT
 from ..execution.state_machine import RunLock
 from ..futures import data
-from .core import COST, MAX_PER_DAY, RISK, ROSTER, STOP, Market, clustered_t, exit_in_bar, prepare
+from .core import COST, EXITS, MAX_PER_DAY, RISK, ROSTER, Market, clustered_t, exit_in_bar, prepare
 
 STATE_DIR = ROOT / "runs" / "lab_paper"
 BOOK = 10_000.0
@@ -64,11 +64,11 @@ def _verdict(n: int, t: float) -> str:
     return "Weak: size halved" if t <= -1 else "No clear edge yet"
 
 
-def review(df: pd.DataFrame, now: pd.Timestamp) -> dict:
+def review(df: pd.DataFrame, now: pd.Timestamp, roster=ROSTER) -> dict:
     """What worked and what did not, with luck called luck. Pure statistics; no language model."""
     week = df[pd.to_datetime(df["closed"], utc=True) > now - pd.Timedelta(days=7)]
     players, notes, tested = {}, [], 0
-    for p in ROSTER:
+    for p in roster:
         g, w = df[df["player"] == p], week[week["player"] == p]
         t = clustered_t(g["r"], g["day"]) if len(g) > 1 else float("nan")
         players[p] = {"trades": len(g), "week_trades": len(w), "mean_r": float(g["r"].mean()) if len(g) else None,
@@ -99,7 +99,11 @@ def review(df: pd.DataFrame, now: pd.Timestamp) -> dict:
     return {"time": str(now), "players": players, "notes": notes, "groups_tested": tested}
 
 
-def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path) -> dict:
+def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path, roster=ROSTER,
+          exits: dict | None = None, learn: bool = True) -> dict:
+    """One hourly step. `exits` holds exit rules that differ from the standard ones, by player.
+    With learn=False every trade keeps the standard size and no reviews are written (challenger test book)."""
+    exits = exits or {}
     t = len(m.index) - 1
     bar = m.index[t]
     if now - bar > pd.Timedelta(hours=2):
@@ -115,7 +119,7 @@ def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path
                     continue
                 i, side, age, fund, hi, lo = (m.symbols.index(x["coin"]), x["side"], x["age"], x["funding"],
                                               x["best"], x["worst"])
-                done = None
+                done, rule = None, exits.get(x["player"], EXITS)
                 for k in range(int(m.index.searchsorted(last, side="right")), t + 1):
                     o, h, l, c = (float(a[k, i]) for a in (m.open, m.high, m.low, m.close))
                     age += 1
@@ -124,15 +128,15 @@ def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path
                     fav, bad = (h, l) if side > 0 else (l, h)
                     hi = max(hi, side * (fav / x["entry"] - 1) / x["d"])
                     lo = min(lo, side * (bad / x["entry"] - 1) / x["d"])
-                    done = exit_in_bar(side, x["entry"], x["d"], age, o, h, l, c)
+                    done = exit_in_bar(side, x["entry"], x["d"], age, o, h, l, c, rule)
                     if done is None or done[1] == "time":
                         fund += side * float(m.rate[k, i])
                     if done:
                         ratio = done[0] / x["entry"]
-                        r = (side * (ratio - 1) - COST * (1 + ratio) - fund) / (STOP * x["d"])
+                        r = (side * (ratio - 1) - COST * (1 + ratio) - fund) / (rule.stop * x["d"])
                         con.execute("UPDATE trades SET age=?, funding=?, best=?, worst=?, closed=?, exit=?, reason=?, "
                                     "r=?, pnl=? WHERE id=?", (age, fund, hi, lo, str(m.index[k]), done[0], done[1], r,
-                                                              r * STOP * x["d"] * x["notional"], x["id"]))
+                                                              r * rule.stop * x["d"] * x["notional"], x["id"]))
                         closed += 1
                         break
                 if done is None:
@@ -141,8 +145,8 @@ def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path
 
             hist = closed_trades(con)
             week = bar.strftime("%G-W%V")
-            if "week" in meta and meta["week"] != week:
-                rev = review(hist, now)
+            if learn and "week" in meta and meta["week"] != week:
+                rev = review(hist, now, roster)
                 con.execute("INSERT OR REPLACE INTO reviews VALUES (?,?)", (meta["week"], json.dumps(rev)))
                 meta["weights"] = json.dumps({p: v["weight"] for p, v in rev["players"].items()})
             weights = json.loads(meta.get("weights", "{}"))
@@ -151,8 +155,8 @@ def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path
             if (bar > last or "last_bar" not in meta) and now - bar <= FRESH:
                 btc = m.symbols.index("BTC") if "BTC" in m.symbols else 0
                 trend = m.close[t, btc] / m.close[max(t - 168, 0), btc] - 1
-                for p in ROSTER:
-                    wt = weights.get(p, 1.0)
+                for p in roster:
+                    wt = weights.get(p, 1.0) if learn else 1.0
                     used = con.execute("SELECT COUNT(*) FROM trades WHERE player=? AND substr(signal_bar,1,10)=?",
                                        (p, str(bar)[:10])).fetchone()[0]
                     side, power = m.side[p][t], m.strength[p][t]
@@ -169,7 +173,7 @@ def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path
                         con.execute("INSERT INTO trades (player, coin, side, signal_bar, opened, entry, d, notional, "
                                     "weight, why) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                     (p, coin, int(side[i]), str(bar), str(now), float(px), d,
-                                     BOOK * RISK * wt / (STOP * d), wt, json.dumps(why)))
+                                     BOOK * RISK * wt / (exits.get(p, EXITS).stop * d), wt, json.dumps(why)))
                         used += 1
                         opened += 1
             meta |= {"last_bar": str(bar), "last_run": str(now), "week": week}
@@ -181,6 +185,7 @@ def cycle(m: Market, prices: dict[str, float], now: pd.Timestamp, db: str | Path
 
 
 def run(state_dir: str | Path = STATE_DIR) -> dict:
+    from . import evolve
     state_dir = Path(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     with RunLock(state_dir / "lab.lock"):
@@ -188,13 +193,24 @@ def run(state_dir: str | Path = STATE_DIR) -> dict:
         data.update("1h", ex=ex)
         raw, funding = data.load("1h")
         since = pd.Timestamp.now(tz="UTC") - HISTORY
-        m = prepare({s: d[d.index > since] for s, d in raw.items()}, funding[funding.index > since])
-        return cycle(m, data.last_prices(ex=ex), pd.Timestamp.now(tz="UTC"), state_dir / "lab.sqlite")
+        reg = evolve.registry(state_dir)
+        m = prepare({s: d[d.index > since] for s, d in raw.items()}, funding[funding.index > since], reg.genomes)
+        prices = data.last_prices(ex=ex)
+        res = cycle(m, prices, pd.Timestamp.now(tz="UTC"), state_dir / "lab.sqlite", reg.roster, reg.exits)
+        if reg.testing:
+            try:  # a problem in the test book must not hold up the main lab
+                res["test_book"] = cycle(m, prices, pd.Timestamp.now(tz="UTC"), state_dir / evolve.DB, reg.testing,
+                                         reg.exits, learn=False)
+            except Exception as e:
+                res["test_book"] = {"status": "error", "detail": f"{type(e).__name__}: {e}"}
+        return res
 
 
 def view(state_dir: str | Path = STATE_DIR) -> dict:
     """Everything the dashboard shows about the lab."""
+    from . import evolve
     db = Path(state_dir) / "lab.sqlite"
+    roster = evolve.registry(state_dir).roster
     if not db.exists():
         return {"started": None}
     con = connect(db)
@@ -204,7 +220,7 @@ def view(state_dir: str | Path = STATE_DIR) -> dict:
         rows = [dict(x) | {"why": json.loads(x["why"])} for x in
                 con.execute(f"SELECT {cols} FROM trades ORDER BY id DESC LIMIT 100")]
         books = {p: BOOK + (con.execute("SELECT SUM(pnl) FROM trades WHERE player=?", (p,)).fetchone()[0] or 0)
-                 for p in ROSTER}
+                 for p in roster}
         df = closed_trades(con)
         last = con.execute("SELECT week, payload FROM reviews ORDER BY week DESC LIMIT 1").fetchone()
         n_open = con.execute("SELECT COUNT(*) FROM trades WHERE closed IS NULL").fetchone()[0]
@@ -212,12 +228,12 @@ def view(state_dir: str | Path = STATE_DIR) -> dict:
         con.close()
     if "started" not in meta:
         return {"started": None}
-    curve = {p: [] for p in ROSTER}
+    curve = {p: [] for p in roster}
     if len(df):
         d = df.assign(date=df["closed"].str[:10]).pivot_table(index="date", columns="player", values="pnl", aggfunc="sum")
         days = pd.date_range(meta["started"][:10], df["closed"].max()[:10]).strftime("%Y-%m-%d")
-        d = d.reindex(index=days, columns=list(ROSTER)).fillna(0).cumsum() + BOOK
-        curve = {"dates": list(days), **{p: [round(float(v), 2) for v in d[p]] for p in ROSTER}}
+        d = d.reindex(index=days, columns=list(roster)).fillna(0).cumsum() + BOOK
+        curve = {"dates": list(days), **{p: [round(float(v), 2) for v in d[p]] for p in roster}}
     return {"started": meta["started"], "last_run": meta["last_run"], "book": BOOK, "books": books, "open": n_open,
-            "trades": rows, "live": review(df, pd.Timestamp(meta["last_run"])), "curve": curve,
+            "trades": rows, "evolution": evolve.view(state_dir), "live": review(df, pd.Timestamp(meta["last_run"]), roster), "curve": curve,
             "review": ({"week": last["week"], **json.loads(last["payload"])} if last else None)}

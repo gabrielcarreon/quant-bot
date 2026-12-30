@@ -9,5 +9,10 @@ $py = "$PSScriptRoot\.venv\Scripts\python.exe"
 & $py -W ignore -m quantbot.lab paper *>&1 | Out-File -FilePath $log -Append -Encoding utf8
 $code = $LASTEXITCODE
 "exit code: $code" | Out-File -FilePath $log -Append -Encoding utf8
+# Once a week this proposes and tests new challengers; in other hours it returns at once.
+& $py -W ignore -m quantbot.lab evolve *>&1 | Out-File -FilePath $log -Append -Encoding utf8
+$evolve = $LASTEXITCODE
+"evolve exit code: $evolve" | Out-File -FilePath $log -Append -Encoding utf8
+if ($code -eq 0) { $code = $evolve }
 & $py -W ignore -m quantbot.site publish *>&1 | Out-File -FilePath $log -Append -Encoding utf8
 exit $code

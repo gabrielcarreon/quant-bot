@@ -56,3 +56,20 @@ All five runs are logged as trials. Data from 2024-07-06 stays sealed: the lab m
   its result on that same data is not evidence. It gets one logged run there, for reference. Only new paper trades count.
 - Paper roster: breakout, follow, funding, strength, random. Snapback is retired. The ceiling stays at 20 trades a day.
 - The paper lab runs although no player passed: it is a no-money experiment to collect new data, not a promotion.
+
+---
+
+# Amendment L3: RSI (30 December 2026, written before any RSI backtest was run)
+
+Owner request: add RSI. Relative Strength Index, Wilder's formula, 14 hourly candles, levels 30 and 70. These are the
+textbook settings; no other value is tried. Common rules, exits, costs and data period are those of L1.
+
+- **rsi_reversal:** long when RSI crosses back above 30, short when it crosses back below 70. If several coins signal
+  at once, the one whose RSI was furthest from 50 one candle earlier goes first.
+- **rsi_trend:** long when RSI crosses above 70, short when it crosses below 30. RSI furthest from 50 goes first.
+
+Survival needs the same four checks as L1, with a stricter t-statistic: at least 2.69 instead of 2.24 (5% two-sided,
+corrected for the seven strategies tried in L1 to L3). Both runs are logged as trials.
+
+Expectation: rsi_reversal is close in spirit to snapback, which lost money before costs, so it will probably fail.
+The paper roster does not change unless a variant survives or the owner decides otherwise.

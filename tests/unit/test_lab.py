@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from quantbot.lab.core import (COST, HOLD, MAX_PER_DAY, PLAYERS, clustered_t, exit_in_bar, outcomes, play,
-                               ROSTER, prepare)
+                               ROSTER, RSI_PLAYERS, prepare, rsi)
 from quantbot.lab.paper import MIN_TRADES, cycle, review, view, weight
 
 COINS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
@@ -38,8 +38,25 @@ def out(m):
 
 
 def test_every_player_produces_signals(m):
-    for p in PLAYERS:
+    for p in PLAYERS + RSI_PLAYERS:
         assert (m.side[p] == 1).any() and (m.side[p] == -1).any(), p
+
+
+def test_rsi_matches_a_hand_written_version_and_crosses_the_right_way(m):
+    c = m.close[:600, 0]
+    up = down = 0.0
+    want = [np.nan]
+    for i, ch in enumerate(np.diff(c)):
+        a = 1.0 if i == 0 else 1 / 14
+        up, down = up + a * (max(ch, 0) - up), down + a * (max(-ch, 0) - down)
+        want.append(100 * up / (up + down))
+    got = rsi(pd.DataFrame(m.close, columns=m.symbols)).to_numpy()
+    np.testing.assert_allclose(got[50:600, 0], want[50:], rtol=1e-9)
+    was, now = np.vstack([got[:1], got[:-1]]), got
+    r, t = m.side["rsi_reversal"], m.side["rsi_trend"]
+    assert (was[r == 1] <= 30).all() and (now[r == 1] > 30).all()
+    assert (was[r == -1] >= 70).all() and (now[r == -1] < 70).all()
+    assert (now[t == 1] > 70).all() and (now[t == -1] < 30).all()
 
 
 def test_signals_do_not_use_the_future():
@@ -51,7 +68,7 @@ def test_signals_do_not_use_the_future():
         d.iloc[cut:, :4] *= 2
     f.loc[f.index > when] = 0.02
     after = prepare(raw, f)
-    for p in PLAYERS:
+    for p in PLAYERS + RSI_PLAYERS:
         np.testing.assert_array_equal(base.side[p][:cut], after.side[p][:cut])
         np.testing.assert_allclose(base.strength[p][:cut], after.strength[p][:cut])
 

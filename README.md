@@ -55,6 +55,13 @@ Same trend signal on ten perpetual futures, long and short, with funding and liq
 - **After the kill switch or a liquidation** the account stays flat. To start again, rename `runs/futures_paper`.
 - **Code:** `src/quantbot/futures/`. The backtest and the paper account share one engine. There is no order-sending code.
 
+## Self-improving lab (paper only)
+
+Once a week the lab changes one setting of each strategy, tests the result on old data against a bar that rises with every try, and lets survivors duel their parent on live paper prices. A clear winner replaces its parent and becomes the base for the next change. The checks, costs, risk and sealed data are fixed in code. Rules: `docs/PREREG_E1_evolution.md`.
+
+- Runs from `run_lab.ps1`. By hand: `.venv\Scripts\python -m quantbot.lab evolve` (does nothing if this week is done).
+- State: `runs/lab_paper/evolve.sqlite`. Each test adds a row to `data/trials_log.csv`, so commit that file from time to time.
+
 ## Strategy lab (paper only)
 
 Four simple hourly strategies and a random control compete with 10,000 USD of simulated money each, at most 20 new trades a day in total. Rules: `docs/PREREG_L1_lab.md`. No strategy passed on old data: `docs/L1_LAB_RUN.md`.
